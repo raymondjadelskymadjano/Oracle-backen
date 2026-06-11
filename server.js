@@ -3,7 +3,12 @@ const cors = require('cors');
 const fetch = require('node-fetch');
 
 const app = express();
-app.use(cors());
+
+app.use(cors({
+    origin: '*',
+    methods: ['GET', 'POST'],
+    allowedHeaders: ['Content-Type']
+}));
 app.use(express.json());
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
@@ -46,12 +51,14 @@ app.post('/chat', async (req, res) => {
 
     // 1. GESTION DES IMAGES
     if (texteMinuscule.includes("génère une image") || texteMinuscule.includes("dessine") || texteMinuscule.includes("image de")) {
-        const promptNettoye = messageUtilisateur.replace(/(génère une image de|dessine-moi|dessine|image de)/gi, "").trim();
-        const promptEncode = encodeURIComponent(promptNettoye || "vision mystique");
+        let promptNettoye = messageUtilisateur.replace(/(génère une image de|dessine-moi|dessine|image de)/gi, "").trim();
+        if (!promptNettoye) promptNettoye = "vision mystique";
+        
+        const promptEncode = encodeURIComponent(promptNettoye);
         const urlImage = `https://image.pollinations.ai/p/${promptEncode}?width=512&height=512&enhance=true&seed=${Math.floor(Math.random() * 9999)}`;
         
         return res.json({ 
-            reply: `J'ai projeté ta vision dans la réalité pour : "${promptNettoye || "Génération"}".`, 
+            reply: `J'ai projeté ta vision dans la réalité pour : "${promptNettoye}".`, 
             image: urlImage 
         });
     }
@@ -62,10 +69,10 @@ app.post('/chat', async (req, res) => {
         contexteWeb = await chercherSurWeb(messageUtilisateur);
     }
 
-    // 3. APPEL COMPATIBLE ET ROBUSTE À GEMINI
+    // 3. APPEL COMPATIBLE À GEMINI (Avec contournement des filtres d'IP)
     try {
         if (!GEMINI_API_KEY) {
-            return res.json({ reply: "L'Oracle est éveillé, mais sa clé cérébrale (API) n'est pas configurée." });
+            return res.json({ reply: "L'Oracle est éveillé, mais sa clé cérébrale (GEMINI_API_KEY) est absente." });
         }
 
         const promptFinal = `${SYSTEM_PROMPT}
@@ -73,8 +80,7 @@ app.post('/chat', async (req, res) => {
 ${contexteWeb ? `[DONNÉES DU WEB EN TEMPS RÉEL] :\n${contexteWeb}\n` : ''}
 [MESSAGE UTILISATEUR] : ${messageUtilisateur}`;
 
-        // Utilisation du endpoint v1beta stable
-        const urlGemini = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`;
+        const urlGemini = `https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${GEMINI_API_KEY}`;
 
         const response = await fetch(urlGemini, {
             method: 'POST',
@@ -82,25 +88,29 @@ ${contexteWeb ? `[DONNÉES DU WEB EN TEMPS RÉEL] :\n${contexteWeb}\n` : ''}
             body: JSON.stringify({
                 contents: [{
                     parts: [{ text: promptFinal }]
-                }]
+                }],
+                safetySettings: [
+                    { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
+                    { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" }
+                ]
             })
         });
 
         const data = await response.json();
         
-        // Structure de vérification ultra-sécurisée pour éviter les textes vides
         if (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0]) {
             const reponseIA = data.candidates[0].content.parts[0].text;
             return res.json({ reply: reponseIA });
         } 
         
-        // Si l'API renvoie une structure inattendue ou une erreur masquée
-        console.error("Structure API Gemini inattendue :", JSON.stringify(data));
-        return res.json({ reply: "Je ressens ta question, mais mes pensées n'ont pas pu se matérialiser en texte. Vérifie les logs de Render." });
+        console.error("Structure reçue :", JSON.stringify(data));
+        return res.json({ reply: "Mes canaux de pensée sont saturés ou restreints par Google. Vérifie les logs." });
 
     } catch (error) {
-        console.error("Erreur serveur interne :", error);
-        return res.json({ reply: "Une coupure s'est produite dans mes flux de pensée profonds." });
+        console.error("Erreur serveur interne:", error);
+        return res.json({ reply: "Une coupure s'est produite dans mes flux de pensée." });
     }
 });
 
