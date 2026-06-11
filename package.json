@@ -1,14 +1,14 @@
 {
-  "name": "oracle-backend",
+  "name": "oracle-backend-autonome",
   "version": "1.0.0",
-  "description": "Serveur cache pour l'Oracle de Jad",
+  "description": "Serveur autonome pour L'Oracle",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.1.1",
     "cors": "^2.8.5",
-    "express": "^4.19.2"
+    "express": "^4.19.2",
+    "node-fetch": "^2.7.0"
   }
 }
